@@ -1,0 +1,42 @@
+using System.ComponentModel;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace CyberCenterDashboard;
+
+public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt) : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Label => Workstation.Label;
+    public bool CanOpen => Enabled && Preview is not null && Result == SessionResult.Success;
+    public BitmapSource? Preview { get; private set; }
+    public string Status => !Enabled ? "Pilot paused" :
+        IsStale && Result == SessionResult.Success ? "Stale" : ConnectionStatus.Name(Result);
+    public string Detail => Enabled ? ConnectionStatus.Detail(Result) : "This workstation is outside the current pilot.";
+    public string Refreshed => LastSuccess is { } last
+        ? $"Last {last.ToLocalTime():HH:mm:ss}" + (IsStale && Result != SessionResult.Success ? " · stale" : "")
+        : "No successful refresh";
+    public Brush StatusColor => Result == SessionResult.Success && !IsStale ? Brushes.PaleGreen :
+        IsStale || Result == SessionResult.Unsupported
+            ? Brushes.Khaki : Brushes.LightSteelBlue;
+
+    internal Workstation Workstation { get; } = workstation;
+    internal bool Enabled { get; } = enabled;
+    internal long NextAttempt { get; set; } = nextAttempt;
+    internal Task? Attempt { get; set; }
+    internal CancellationTokenSource? Cancellation { get; set; }
+    internal DateTimeOffset? LastSuccess { get; private set; }
+    internal SessionResult Result { get; private set; } = SessionResult.Waiting;
+    private bool IsStale => LastSuccess is { } last && DateTimeOffset.UtcNow - last > TimeSpan.FromMinutes(2);
+
+    internal void Update(SessionResult result, BitmapSource? frame = null)
+    {
+        Result = result;
+        Preview = frame;
+        if (frame is not null)
+            LastSuccess = DateTimeOffset.UtcNow;
+        Notify();
+    }
+
+    internal void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+}

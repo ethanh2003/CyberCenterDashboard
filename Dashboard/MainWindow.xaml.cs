@@ -1,0 +1,252 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace CyberCenterDashboard;
+
+public partial class MainWindow : Window
+{
+    private const long Period = 60_000;
+    private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private Tile[] tiles = [];
+    private Tile? liveTile;
+    private CancellationTokenSource? liveCancellation;
+    private Task? liveTask;
+    private bool navigating;
+    private bool closing;
+    private bool readyToClose;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+
+        Loaded += Start;
+    }
+
+    private void Start(object sender, RoutedEventArgs args)
+    {
+        Loaded -= Start;
+        try
+        {
+            var roster = Roster.Load(Path.Combine(AppContext.BaseDirectory, "roster.json"));
+            var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            var pilot = arguments.Length > 0;
+            if (pilot && (arguments.Length != 3 || arguments[0] != "--pilot" ||
+                !roster.Any(station => station.Label.Equals(arguments[1], StringComparison.OrdinalIgnoreCase)) ||
+                arguments[2].Equals(arguments[1], StringComparison.OrdinalIgnoreCase) ||
+                !roster.Any(station => station.Label.Equals(arguments[2], StringComparison.OrdinalIgnoreCase))))
+                throw new InvalidDataException("Use --pilot followed by two different workstation labels from the roster.");
+            var pilotLabels = arguments.Skip(1).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var index = 0;
+            tiles = roster.Select((station, position) =>
+            {
+                var enabled = !pilot || pilotLabels.Contains(station.Label);
+                var offset = pilot && enabled ? index++ : position;
+                return new Tile(station, enabled, clock.ElapsedMilliseconds + offset * 3000);
+            }).ToArray();
+            PilotLabel.Visibility = pilot ? Visibility.Visible : Visibility.Collapsed;
+            Tiles.ItemsSource = tiles;
+            ResizeTiles();
+            timer.Tick += (_, _) => Schedule();
+            timer.Start();
+            Schedule();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or JsonException or UnauthorizedAccessException)
+        {
+            var message = error is InvalidDataException ? error.Message : "Check that roster.json is present and valid.";
+            MessageBox.Show(this, message, "Dashboard setup", MessageBoxButton.OK, MessageBoxImage.Error);
+            Close();
+        }
+    }
+
+    private void LayoutChanged(object sender, RoutedEventArgs args) => ResizeTiles();
+
+    private void FitTiles(object sender, RoutedEventArgs args)
+    {
+        TileSize.Value = TileSize.Minimum;
+        GridViewport.ScrollToHome();
+    }
+
+    private void ViewportChanged(object sender, SizeChangedEventArgs args) => ResizeTiles();
+
+    private void ResizeTiles()
+    {
+        if (Tiles is null || TileSize is null || ColumnCount is null)
+            return;
+
+        var columns = (int)ColumnCount.Value;
+        Tiles.Tag = columns;
+        // Use the outer viewport dimensions so scrollbars cannot cause a resize loop.
+        var viewportWidth = Math.Max(1, GridViewport.ActualWidth);
+        var viewportHeight = Math.Max(1, GridViewport.ActualHeight);
+        var width = Math.Max(viewportWidth, columns * 112);
+        var rows = Math.Max(1, (tiles.Length + columns - 1) / columns);
+        var minimumTileHeight = columns < 5 ? Math.Max(76, width / columns * 0.38) : 76;
+        var height = Math.Max(viewportHeight, rows * minimumTileHeight);
+        var scale = TileSize.Value / TileSize.Minimum;
+
+        // Leave room for a scrollbar when larger tiles or more rows overflow.
+        if (height * scale > viewportHeight)
+            width = Math.Max(width - SystemParameters.VerticalScrollBarWidth, columns * 112);
+        if (width * scale > viewportWidth)
+            height = Math.Max(height - SystemParameters.HorizontalScrollBarHeight, rows * minimumTileHeight);
+
+        Tiles.Width = Math.Floor(width * scale);
+        Tiles.Height = Math.Floor(height * scale);
+    }
+
+    private void Schedule()
+    {
+        if (closing)
+            return;
+
+        var now = clock.ElapsedMilliseconds;
+        var slots = 3 - tiles.Count(tile => tile.Attempt is not null);
+        foreach (var tile in tiles)
+            tile.Notify();
+
+        foreach (var tile in tiles.OrderBy(tile => tile.NextAttempt))
+        {
+            if (slots == 0 || tile.NextAttempt > now)
+                break;
+            if (!tile.Enabled || tile.Attempt is not null || tile == liveTile)
+                continue;
+
+            tile.NextAttempt += ((now - tile.NextAttempt) / Period + 1) * Period;
+            tile.Cancellation = new();
+            tile.Attempt = Capture(tile, tile.Cancellation.Token);
+            slots--;
+        }
+    }
+
+    private async Task Capture(Tile tile, CancellationToken token)
+    {
+        System.Windows.Media.Imaging.BitmapSource? snapshot = null;
+        try
+        {
+            var result = await Task.Run(() => ViewerSession.Run(tile.Workstation, false, frame =>
+            {
+                snapshot = frame;
+                return Task.CompletedTask;
+            }, token));
+            if (!token.IsCancellationRequested)
+                tile.Update(result, result == SessionResult.Success ? snapshot : null);
+        }
+        finally
+        {
+            tile.Cancellation?.Dispose();
+            tile.Cancellation = null;
+            tile.Attempt = null;
+        }
+    }
+
+    private async void OpenTile(object sender, RoutedEventArgs args)
+    {
+        if (closing || navigating || liveTile is not null ||
+            ((Button)sender).DataContext is not Tile { CanOpen: true } tile)
+            return;
+        navigating = true;
+        liveTile = tile;
+        GridViewport.Visibility = Visibility.Collapsed;
+        LivePanel.Visibility = Visibility.Visible;
+        LayoutControls.Visibility = Visibility.Collapsed;
+        BackButton.IsEnabled = false;
+        UpdateLive("Connecting");
+        tile.Cancellation?.Cancel();
+        if (tile.Attempt is { } attempt)
+            await attempt;
+        navigating = false;
+        if (!closing)
+            BeginLive();
+    }
+
+    private void BeginLive()
+    {
+        var tile = liveTile!;
+        liveCancellation?.Dispose();
+        liveCancellation = new();
+        BackButton.IsEnabled = true;
+        RetryButton.Visibility = Visibility.Collapsed;
+        UpdateLive("Connecting");
+        liveTask = ShowLive(tile, liveCancellation.Token);
+    }
+
+    private async Task ShowLive(Tile tile, CancellationToken token)
+    {
+        var result = await Task.Run(() => ViewerSession.Run(tile.Workstation, true, frame =>
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                    return;
+                LiveImage.Source = frame;
+                UpdateLive("Live · View only");
+            }, DispatcherPriority.Background, token).Task, token));
+
+        if (token.IsCancellationRequested)
+            return;
+        LiveImage.Source = null;
+        tile.Update(result);
+        UpdateLive(ConnectionStatus.Detail(result));
+        RetryButton.Visibility = Visibility.Visible;
+    }
+
+    private void UpdateLive(string status) => LiveTitle.Text = $"{liveTile!.Label}  ·  {status}";
+
+    private void RetryLive(object sender, RoutedEventArgs args)
+    {
+        if (!closing && !navigating && liveTask is { IsCompleted: true })
+            BeginLive();
+    }
+
+    private async void BackToGrid(object sender, RoutedEventArgs args)
+    {
+        if (closing || navigating || liveTile is not { } tile)
+            return;
+        navigating = true;
+        BackButton.IsEnabled = false;
+        RetryButton.Visibility = Visibility.Collapsed;
+        liveCancellation?.Cancel();
+        if (liveTask is { } task)
+            await task;
+        liveCancellation?.Dispose();
+        liveCancellation = null;
+        liveTask = null;
+        liveTile = null;
+        LiveImage.Source = null;
+        tile.Update(SessionResult.Waiting);
+        tile.NextAttempt = clock.ElapsedMilliseconds;
+        LivePanel.Visibility = Visibility.Collapsed;
+        GridViewport.Visibility = Visibility.Visible;
+        LayoutControls.Visibility = Visibility.Visible;
+        navigating = false;
+        Schedule();
+    }
+
+    private async void OnClosing(object? sender, CancelEventArgs args)
+    {
+        if (readyToClose)
+            return;
+        args.Cancel = true;
+        if (closing)
+            return;
+
+        closing = true;
+        IsEnabled = false;
+        timer.Stop();
+        liveCancellation?.Cancel();
+        foreach (var tile in tiles)
+            tile.Cancellation?.Cancel();
+
+        await Task.WhenAll(tiles.Select(tile => tile.Attempt ?? Task.CompletedTask)
+            .Append(liveTask ?? Task.CompletedTask));
+        await Dispatcher.Yield();
+        liveCancellation?.Dispose();
+        readyToClose = true;
+        Close();
+    }
+}

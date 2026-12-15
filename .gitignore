@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+out/
+dist/
+
+Dashboard/roster.json
+ROLLOUT.md
+third-party/*.tar.gz

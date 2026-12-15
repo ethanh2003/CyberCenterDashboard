@@ -1,0 +1,102 @@
+[
+    {
+        "label":  "DESK-01",
+        "hostname":  "workstation-01.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-02",
+        "hostname":  "workstation-02.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-03",
+        "hostname":  "workstation-03.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-04",
+        "hostname":  "workstation-04.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-05",
+        "hostname":  "workstation-05.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-06",
+        "hostname":  "workstation-06.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-07",
+        "hostname":  "workstation-07.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-08",
+        "hostname":  "workstation-08.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-09",
+        "hostname":  "workstation-09.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-10",
+        "hostname":  "workstation-10.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-11",
+        "hostname":  "workstation-11.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-12",
+        "hostname":  "workstation-12.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-13",
+        "hostname":  "workstation-13.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-14",
+        "hostname":  "workstation-14.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-15",
+        "hostname":  "workstation-15.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-16",
+        "hostname":  "workstation-16.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-17",
+        "hostname":  "workstation-17.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-18",
+        "hostname":  "workstation-18.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-19",
+        "hostname":  "workstation-19.example.test",
+        "port":  5900
+    },
+    {
+        "label":  "DESK-20",
+        "hostname":  "workstation-20.example.test",
+        "port":  5900
+    }
+]

@@ -1,0 +1,42 @@
+# CyberCenter Dashboard setup
+
+Keep the published folder together on the staff PC. The x64 package includes the Windows desktop runtime and a view-only VNC helper. The dashboard uses the local `roster.json` in the same folder.
+
+For a pilot, run the following command from PowerShell in the published folder. Replace the example labels with two workstation labels from the local roster.
+
+```powershell
+.\CyberCenterDashboard.exe --pilot DESK-01 DESK-02
+```
+
+All 20 entries appear in pilot mode and the dashboard connects to the two selected workstations. After verifying the pilot, run CyberCenterDashboard.exe without arguments to enable all 20 entries.
+
+## Layout and live view
+
+- Use **Columns** to choose between 1 and 10 columns.
+- Use **Tile size** to enlarge the grid from 100% to 200%. Use **Fit** to return to 100%. Scroll to reach tiles outside the window. Previews retain their aspect ratio.
+- Select an available preview to open its live feed in the same window. **Back to grid** closes the live feed and requests a fresh preview. After a disconnect, **Retry** reconnects the live view.
+- Close the window to end the dashboard's connections.
+
+| Status | Meaning |
+| --- | --- |
+| Waiting | The preview has been scheduled and has yet to complete. |
+| Available | The latest capture succeeded. |
+| Stale | The last successful preview is more than two minutes old. The last refresh time also marks an old capture when a newer attempt has failed. |
+| Unavailable | The workstation could not be reached, dropped its connection, or timed out. Its next scheduled preview will retry. |
+| Unsupported security | The workstation requires a VNC security mode this deployment cannot use. The dashboard connects to VNC servers that already allow access without a password. |
+| Pilot paused | This workstation is outside the current pilot. |
+
+The dashboard requests shared VNC sessions. Its helper only requests framebuffer data and holds screen images in memory. Keep the existing VNC server configuration in place.
+
+## Roster and pilot
+
+Place your own `roster.json` beside the executable before launching a build made from the public source. There must be 20 entries, each with a unique label and hostname and a valid port. The example roster shows the format using reserved test domains.
+
+1. From the staff PC, open an existing VNC viewer and leave it connected while opening and closing dashboard previews and live feeds. Confirm that the existing session stays connected. Verify that keyboard and mouse actions, pasting and resizing the dashboard cause no action on the remote workstation.
+2. Launch the full roster after the pilot clears. Confirm reachability, preview cadence and that unreachable workstations leave the rest of the grid responsive. Record the result for each entry.
+
+## Build and verify
+
+Use the .NET 10 SDK, CMake 3.31 and an x64 MinGW-w64 toolchain on a development machine. Put CMake and MinGW on PATH and run `Publish.ps1` from the source folder. The build downloads LibVNCServer 0.9.15 if a local archive is unavailable and checks the pinned SHA-256.
+
+Build the Verification project into a separate output folder, copy the published CyberCenterVnc.exe beside Verification.dll and run `dotnet Verification.dll`. The loopback fixture covers split frames, color and aspect ratio, live updates, shared session requests, ignored incoming clipboard text, unsupported security, timeout cleanup and recovery.
