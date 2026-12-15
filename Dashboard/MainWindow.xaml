@@ -3,14 +3,19 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="CyberCenter Dashboard" WindowState="Maximized" Width="1200" Height="800"
   MinWidth="700" MinHeight="520" Background="#0D1724" Foreground="#F1F6FD"
-  FontFamily="Segoe UI" Closing="OnClosing">
-  <Grid Margin="18,12">
+  FontFamily="Segoe UI" Closing="OnClosing" PreviewKeyDown="OnPreviewKeyDown">
+  <Grid x:Name="Root" Margin="18,12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
       <RowDefinition Height="*"/>
     </Grid.RowDefinitions>
-    <DockPanel Margin="2,0,2,12" LastChildFill="True">
-      <StackPanel x:Name="LayoutControls" DockPanel.Dock="Right" Orientation="Horizontal">
+    <WrapPanel x:Name="GridHeader" Margin="2,0,2,8">
+      <TextBlock Text="CyberCenter Dashboard" FontSize="22" FontWeight="SemiBold"
+                 VerticalAlignment="Center" Margin="0,0,16,4"/>
+      <TextBlock x:Name="PilotLabel" VerticalAlignment="Center" Margin="0,0,16,4"
+                 Foreground="{StaticResource Muted}" Visibility="Collapsed" Text="Pilot mode"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+        <Button Content="Refresh now" Click="RefreshNow" Margin="0,0,14,0"/>
         <TextBlock Text="Columns" VerticalAlignment="Center" Margin="0,0,6,0"/>
         <Slider x:Name="ColumnCount" Width="78" VerticalAlignment="Center" Minimum="1" Maximum="10"
                 Value="5" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
@@ -25,10 +30,7 @@
                    Text="{Binding ElementName=TileSize, Path=Value, StringFormat={}{0:0}%}"/>
         <Button Content="Fit" Click="FitTiles" AutomationProperties.Name="Fit tiles"/>
       </StackPanel>
-      <TextBlock x:Name="PilotLabel" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,16,0"
-                 Foreground="{StaticResource Muted}" Visibility="Collapsed" Text="Pilot mode"/>
-      <TextBlock Text="CyberCenter Dashboard" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    </DockPanel>
+    </WrapPanel>
 
     <ScrollViewer x:Name="GridViewport" Grid.Row="1" HorizontalScrollBarVisibility="Auto"
                   VerticalScrollBarVisibility="Auto" SizeChanged="ViewportChanged">
@@ -62,12 +64,14 @@
 
     <Grid x:Name="LivePanel" Grid.Row="1" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-      <DockPanel Margin="2,0,2,10">
+      <DockPanel Margin="8,6">
         <Button x:Name="BackButton" DockPanel.Dock="Left" Content="Back to grid" Click="BackToGrid" Margin="0,0,12,0"/>
+        <Button x:Name="FullScreenButton" DockPanel.Dock="Right" Content="Full screen" Click="ToggleFullScreen"
+                Margin="8,0,0,0"/>
         <Button x:Name="RetryButton" DockPanel.Dock="Right" Content="Retry" Click="RetryLive" Visibility="Collapsed"/>
         <TextBlock x:Name="LiveTitle" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
-      <Border Grid.Row="1" Background="#090F18" CornerRadius="6" ClipToBounds="True">
+      <Border Grid.Row="1" Background="#090F18" ClipToBounds="True">
         <Image x:Name="LiveImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       </Border>
     </Grid>

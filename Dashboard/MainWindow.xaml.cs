@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace CyberCenterDashboard;
@@ -11,6 +12,7 @@ namespace CyberCenterDashboard;
 public partial class MainWindow : Window
 {
     private const long Period = 60_000;
+    private const int PreviewConnections = 8;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Tile[] tiles = [];
@@ -42,13 +44,9 @@ public partial class MainWindow : Window
                 !roster.Any(station => station.Label.Equals(arguments[2], StringComparison.OrdinalIgnoreCase))))
                 throw new InvalidDataException("Use --pilot followed by two different workstation labels from the roster.");
             var pilotLabels = arguments.Skip(1).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var index = 0;
-            tiles = roster.Select((station, position) =>
-            {
-                var enabled = !pilot || pilotLabels.Contains(station.Label);
-                var offset = pilot && enabled ? index++ : position;
-                return new Tile(station, enabled, clock.ElapsedMilliseconds + offset * 3000);
-            }).ToArray();
+            var now = clock.ElapsedMilliseconds;
+            tiles = roster.Select(station =>
+                new Tile(station, !pilot || pilotLabels.Contains(station.Label), now)).ToArray();
             PilotLabel.Visibility = pilot ? Visibility.Visible : Visibility.Collapsed;
             Tiles.ItemsSource = tiles;
             ResizeTiles();
@@ -100,24 +98,32 @@ public partial class MainWindow : Window
         Tiles.Height = Math.Floor(height * scale);
     }
 
+    private void RefreshNow(object sender, RoutedEventArgs args)
+    {
+        var now = clock.ElapsedMilliseconds;
+        foreach (var tile in tiles.Where(tile => tile.Enabled && tile != liveTile && tile.Attempt is null))
+            tile.NextAttempt = now;
+        Schedule();
+    }
+
     private void Schedule()
     {
         if (closing)
             return;
 
         var now = clock.ElapsedMilliseconds;
-        var slots = 3 - tiles.Count(tile => tile.Attempt is not null);
+        var slots = PreviewConnections - tiles.Count(tile => tile.Attempt is not null);
         foreach (var tile in tiles)
             tile.Notify();
 
         foreach (var tile in tiles.OrderBy(tile => tile.NextAttempt))
         {
-            if (slots == 0 || tile.NextAttempt > now)
+            if (slots <= 0 || tile.NextAttempt > now)
                 break;
             if (!tile.Enabled || tile.Attempt is not null || tile == liveTile)
                 continue;
 
-            tile.NextAttempt += ((now - tile.NextAttempt) / Period + 1) * Period;
+            tile.NextAttempt = now + Period;
             tile.Cancellation = new();
             tile.Attempt = Capture(tile, tile.Cancellation.Token);
             slots--;
@@ -126,6 +132,8 @@ public partial class MainWindow : Window
 
     private async Task Capture(Tile tile, CancellationToken token)
     {
+        // Let the scheduler register the attempt before the helper can complete.
+        await Task.Yield();
         System.Windows.Media.Imaging.BitmapSource? snapshot = null;
         try
         {
@@ -154,8 +162,9 @@ public partial class MainWindow : Window
         liveTile = tile;
         GridViewport.Visibility = Visibility.Collapsed;
         LivePanel.Visibility = Visibility.Visible;
-        LayoutControls.Visibility = Visibility.Collapsed;
+        GridHeader.Visibility = Visibility.Collapsed;
         BackButton.IsEnabled = false;
+        SetFullScreen(true);
         UpdateLive("Connecting");
         tile.Cancellation?.Cancel();
         if (tile.Attempt is { } attempt)
@@ -163,6 +172,26 @@ public partial class MainWindow : Window
         navigating = false;
         if (!closing)
             BeginLive();
+    }
+
+    private void ToggleFullScreen(object sender, RoutedEventArgs args) =>
+        SetFullScreen(previousWindowState is null);
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs args)
+    {
+        if (liveTile is null)
+            return;
+
+        if (args.Key == Key.Escape && previousWindowState is not null)
+        {
+            SetFullScreen(false);
+            args.Handled = true;
+        }
+        else if (args.Key == Key.F11)
+        {
+            ToggleFullScreen(sender, args);
+            args.Handled = true;
+        }
     }
 
     private void BeginLive()
@@ -222,7 +251,8 @@ public partial class MainWindow : Window
         tile.NextAttempt = clock.ElapsedMilliseconds;
         LivePanel.Visibility = Visibility.Collapsed;
         GridViewport.Visibility = Visibility.Visible;
-        LayoutControls.Visibility = Visibility.Visible;
+        GridHeader.Visibility = Visibility.Visible;
+        SetFullScreen(false);
         navigating = false;
         Schedule();
     }

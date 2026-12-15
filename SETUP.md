@@ -14,7 +14,8 @@ All 20 entries appear in pilot mode and the dashboard connects to the two select
 
 - Use **Columns** to choose between 1 and 10 columns.
 - Use **Tile size** to enlarge the grid from 100% to 200%. Use **Fit** to return to 100%. Scroll to reach tiles outside the window. Previews retain their aspect ratio.
-- Select an available preview to open its live feed in the same window. **Back to grid** closes the live feed and requests a fresh preview. After a disconnect, **Retry** reconnects the live view.
+- Previews start immediately in groups of up to eight and refresh about once a minute. Use **Refresh now** to queue another capture for every enabled workstation. Captures already running finish normally.
+- Select an available preview to open its live feed full screen. Press **Esc** to return to a windowed live view, or **F11** to switch modes. **Back to grid** closes the live feed and requests a fresh preview. After a disconnect, **Retry** reconnects the live view.
 - Close the window to end the dashboard's connections.
 
 | Status | Meaning |

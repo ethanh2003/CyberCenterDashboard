@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)][string]$Second
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 
 function Wait-For($Condition, [string]$Description, [int]$Seconds = 15) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -69,11 +69,42 @@ try {
         $element = Find-Named $Second
         if ($null -ne $element -and $element.Current.IsEnabled) { $element }
     } 'selected workstation preview'
+    function Get-RefreshTime($Tile) {
+        $name = [Windows.Automation.AutomationElement]::NameProperty
+        $type = [Windows.Automation.AutomationElement]::ControlTypeProperty
+        $textOnly = [Windows.Automation.PropertyCondition]::new($type, [Windows.Automation.ControlType]::Text)
+        $Tile.FindAll([Windows.Automation.TreeScope]::Descendants, $textOnly) |
+            ForEach-Object { $_.GetCurrentPropertyValue($name) } |
+            Where-Object { $_ -like 'Last *' } |
+            Select-Object -First 1
+    }
+
+    $previousRefresh = Wait-For { Get-RefreshTime $tile } 'last preview refresh time'
+    Start-Sleep -Milliseconds 1100
+    Invoke-Button (Find-Named 'Refresh now')
+    $null = Wait-For {
+        $currentRefresh = Get-RefreshTime $tile
+        if ($currentRefresh -and $currentRefresh -ne $previousRefresh) { $true }
+    } 'manual preview refresh' 10
+    'PASS Refresh now immediately requests another preview'
+
     Invoke-Button $tile
     $dot = [char]0x00b7
     $liveLabel = "$Second  $dot  Live $dot View only"
     $null = Wait-For { Find-Named $liveLabel } 'selected workstation live view'
-    'PASS selected workstation live view in dashboard window'
+    $exitFullScreen = Wait-For { Find-Named 'Exit full screen' } 'full-screen live view'
+    $screen = [Windows.Forms.Screen]::FromHandle($handle).Bounds
+    $null = Wait-For {
+        $rect = $window.Current.BoundingRectangle
+        if ($rect.Left -le $screen.Left + 2 -and $rect.Top -le $screen.Top + 2 -and
+            $rect.Right -ge $screen.Right - 2 -and $rect.Bottom -ge $screen.Bottom - 2) { $true }
+    } 'live window covering the monitor'
+    Invoke-Button $exitFullScreen
+    $enterFullScreen = Wait-For { Find-Named 'Full screen' } 'windowed live view'
+    Invoke-Button $enterFullScreen
+    $null = Wait-For { Find-Named 'Exit full screen' } 'full-screen live view after toggle'
+    $null = Wait-For { Find-Named $liveLabel } 'live view did not disconnect while switching modes'
+    'PASS clicking a preview opens full screen and toggling preserves the live view'
 
     Invoke-Button (Find-Named 'Back to grid')
     $tile = Wait-For {
