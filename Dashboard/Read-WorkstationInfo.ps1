@@ -40,9 +40,10 @@ $readHost = {
             if ($process.ExitCode -ne 0) { return }
 
             foreach ($line in $text -split '\r?\n') {
-                if ($line -match '^\s*>?\s*(?<user>\S+)\s+console\s+\d+\s+(?<state>\S+)\s+(?<idle>\S+)\s+(?<logon>.+?)\s*$') {
+                if ($line -match '^\s*>?\s*(?<user>\S+)\s+console\s+(?<id>\d+)\s+(?<state>\S+)\s+(?<idle>\S+)\s+(?<logon>.+?)\s*$') {
                     return [pscustomobject]@{
                         User = $Matches.user
+                        Id = $Matches.id
                         State = $Matches.state
                         Idle = $Matches.idle
                         SignIn = $Matches.logon
@@ -105,6 +106,7 @@ $readHost = {
             $data.Username = $console.User
         }
         if (($data.Username -split '\\')[-1] -eq $console.User) {
+            $data.SessionId = $console.Id
             $data.SessionState = $console.State
             $data.Idle = $console.Idle
             $data.SignIn = $console.SignIn

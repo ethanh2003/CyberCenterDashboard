@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource stopMonitoring = new();
     private Dictionary<string, Tile> managedTiles = new(StringComparer.OrdinalIgnoreCase);
     private Task? managementTask;
+    private PatronIssueSource? issueSource;
     private long nextManagementCheck;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
         try
         {
             var roster = Roster.Load(Path.Combine(AppContext.BaseDirectory, "roster.json"));
+            issueSource = PatronIssueSource.Load();
             var arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
             var pilot = arguments.Length > 0;
             if (pilot && (arguments.Length != 3 || arguments[0] != "--pilot" ||
@@ -96,12 +98,37 @@ public partial class MainWindow : Window
             return;
 
         nextManagementCheck = now + WorkstationInfoInterval;
-        managementTask = Task.Run(() => WorkstationMonitor.Read(managedTiles.Keys.ToArray(), info =>
+        managementTask = Task.Run(RefreshManagement);
+    }
+
+    private async Task RefreshManagement()
+    {
+        var token = stopMonitoring.Token;
+        var source = issueSource;
+        await WorkstationMonitor.Read(managedTiles.Keys.ToArray(), info =>
             Dispatcher.InvokeAsync(() =>
             {
                 if (!closing)
-                    managedTiles[info.Hostname].UpdateInfo(info);
-            }, DispatcherPriority.Background).Task, stopMonitoring.Token));
+                    managedTiles[info.Hostname].UpdateInfo(info, source);
+            }, DispatcherPriority.Background).Task, token);
+
+        if (source is null || token.IsCancellationRequested)
+            return;
+
+        var requests = await Dispatcher.InvokeAsync(() => managedTiles.Values
+            .Select(tile => (Tile: tile, Login: tile.UncheckedPatron))
+            .Where(request => request.Login is not null)
+            .ToLookup(request => request.Login!.UserId, StringComparer.OrdinalIgnoreCase));
+        if (requests.Count == 0)
+            return;
+
+        await source.ReadFlags(requests.Select(request => request.Key).ToArray(), result =>
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!closing)
+                    foreach (var request in requests[result.UserId])
+                        request.Tile.SetPriorIssue(request.Login!, result.HasPriorIssue);
+            }, DispatcherPriority.Background).Task, token);
     }
 
     private void RefreshRateChanged(object sender, SelectionChangedEventArgs args)

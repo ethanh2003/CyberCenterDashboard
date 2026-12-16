@@ -43,7 +43,18 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate>
-            <Button Margin="4" Padding="7,5" Click="OpenTile" IsEnabled="{Binding CanOpen}"
+            <Border Margin="3" BorderThickness="2" CornerRadius="9">
+              <Border.Style>
+                <Style TargetType="Border">
+                  <Setter Property="BorderBrush" Value="Transparent"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding HasPriorIssue}" Value="True">
+                      <Setter Property="BorderBrush" Value="#FFAB51"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Border.Style>
+              <Button Padding="7,5" Click="OpenTile" IsEnabled="{Binding CanOpen}"
                     AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding HoverText}"
                     ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="45000"
                     Background="{StaticResource Panel}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
@@ -77,7 +88,8 @@
                              TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
               </Grid>
-            </Button>
+              </Button>
+            </Border>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

@@ -6,3 +6,4 @@ dist/
 Dashboard/roster.json
 ROLLOUT.md
 third-party/*.tar.gz
+Dashboard/issue-log.json

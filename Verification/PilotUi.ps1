@@ -2,7 +2,8 @@ param(
     [string]$Published = (Join-Path $PSScriptRoot '..\dist\CyberCenterDashboard-win-x64'),
     [Parameter(Mandatory)][string]$First,
     [Parameter(Mandatory)][string]$Second,
-    [switch]$CheckWorkstationInfo
+    [switch]$CheckWorkstationInfo,
+    [switch]$CheckIssueFlags
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -101,6 +102,12 @@ try {
             $tile.FindFirst([Windows.Automation.TreeScope]::Descendants, $usernameCondition)
         } 'current username in the tile'
         'PASS current username and workstation hover details (username withheld)'
+    }
+    if ($CheckIssueFlags) {
+        $null = Wait-For {
+            if ($tile.Current.HelpText -match '(?m)^(Prior issue on file|No prior issue on file)\r?$') { $true }
+        } 'direct prior-issue lookup for the console session' 35
+        'PASS the active console session received an issue-history result (account and result withheld)'
     }
     $summaryPattern = [Windows.Automation.Condition]::TrueCondition
     $null = Wait-For {

@@ -12,6 +12,7 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
     public BitmapSource? Preview { get; private set; }
     public string Status => !Enabled ? "Pilot paused" :
         IsStale && Result == SessionResult.Success ? "Stale" : ConnectionStatus.Name(Result);
+    public bool HasPriorIssue => priorIssue == true;
     public string UserText => !Enabled ? "" : Info?.UserText ?? "Checking sign-in…";
     public string HoverText
     {
@@ -23,6 +24,11 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
             var preview = $"{Label}  ·  Preview {Status.ToLowerInvariant()}\n{ConnectionStatus.Detail(Result)}";
             if (LastSuccess is { } last)
                 preview += $"\nLast preview  {last.ToLocalTime():g}";
+
+            if (HasPriorIssue)
+                preview += "\nPrior issue on file";
+            else if (CurrentPatron is not null)
+                preview += priorIssue is false ? "\nNo prior issue on file" : "\nPrior issue status unknown";
 
             return preview + "\n\n" + (Info?.FormatDetails() ?? "Checking workstation details…");
         }
@@ -36,6 +42,9 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
         Result is SessionResult.Unavailable or SessionResult.Timeout ? Brushes.LightSalmon :
         Brushes.LightSteelBlue;
     private WorkstationInfo? Info { get; set; }
+    private PatronLogin? CurrentPatron { get; set; }
+    private bool? priorIssue;
+    internal PatronLogin? UncheckedPatron => priorIssue is null ? CurrentPatron : null;
     internal Workstation Workstation { get; } = workstation;
     internal bool Enabled { get; } = enabled;
     internal long NextAttempt { get; set; } = nextAttempt;
@@ -56,10 +65,36 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
         Notify(IsStale);
     }
 
-    internal void UpdateInfo(WorkstationInfo info)
+    internal void UpdateInfo(WorkstationInfo info, PatronIssueSource? source)
     {
         Info = info;
+        var userId = info.ConsoleKnown ? source?.GetUserId(info.Username)?.ToUpperInvariant() : null;
+        var previous = CurrentPatron;
+        PatronLogin? login = null;
+        if (userId is not null)
+        {
+            var sameUser = previous?.UserId == userId;
+            login = new PatronLogin(userId, info.SessionId ?? (sameUser ? previous?.SessionId : null),
+                info.SignIn ?? (sameUser ? previous?.SignIn : null));
+        }
+        if (login != previous)
+        {
+            CurrentPatron = login;
+            priorIssue = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPriorIssue)));
+        }
+
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UserText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoverText)));
+    }
+
+    internal void SetPriorIssue(PatronLogin login, bool hasPriorIssue)
+    {
+        if (CurrentPatron != login)
+            return;
+
+        priorIssue = hasPriorIssue;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPriorIssue)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoverText)));
     }
 

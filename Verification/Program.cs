@@ -9,6 +9,36 @@ using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
 var token = limit.Token;
 await Task.WhenAll(CheckPreview(), CheckLive(), CheckControl(), CheckUnsupported(), CheckTimeout(), CheckRecovery());
 Console.WriteLine("Controlled VNC verification passed.");
+CheckPatronLoginTransitions();
+
+static void CheckPatronLoginTransitions()
+{
+    var source = new PatronIssueSource("frontend.accdb", "backend.accdb", "LAB");
+    var tile = new Tile(new Workstation("CHECK", "127.0.0.1", 5900), true, 0);
+    var first = new WorkstationInfo { ConsoleKnown = true, Username = @"LAB\sample", SessionId = "1", SignIn = "08:30" };
+    tile.UpdateInfo(first, source);
+    var firstLogin = tile.UncheckedPatron ?? throw new InvalidDataException("New login must be checked");
+    tile.SetPriorIssue(firstLogin, true);
+    Check(tile.HasPriorIssue && tile.HoverText.Contains("Prior issue on file"), "Matched status reaches the tile");
+
+    tile.UpdateInfo(first with { SessionId = null, SignIn = null }, source);
+    Check(tile.HasPriorIssue && tile.UncheckedPatron is null, "Same login with partial data keeps its result");
+
+    tile.UpdateInfo(first with { SignIn = "10:15" }, source);
+    Check(!tile.HasPriorIssue && tile.UncheckedPatron != firstLogin, "A new sign-in for the same account is checked again");
+    tile.SetPriorIssue(firstLogin, true);
+    Check(!tile.HasPriorIssue, "A delayed result cannot flag a different login");
+
+    var nextLogin = tile.UncheckedPatron ?? throw new InvalidDataException("Later sign-in must be checked");
+    tile.SetPriorIssue(nextLogin, false);
+    Check(!tile.HasPriorIssue && tile.UncheckedPatron is null, "A negative result is final for the active login");
+
+    tile.UpdateInfo(first with { Username = @"LOCAL\sample" }, source);
+    Check(!tile.HasPriorIssue && tile.UncheckedPatron is null, "An unrelated domain is not matched");
+    tile.UpdateInfo(first with { Username = null }, source);
+    Check(!tile.HasPriorIssue && tile.UncheckedPatron is null, "Signing out clears the issue status");
+    Console.WriteLine("PASS prior-issue status follows the console login and clears on change");
+}
 
 async Task CheckPreview()
 {

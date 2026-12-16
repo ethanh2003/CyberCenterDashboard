@@ -8,6 +8,7 @@ internal sealed record WorkstationInfo
     public string Hostname { get; init; } = "";
     public bool ConsoleKnown { get; init; }
     public string? Username { get; init; }
+    public string? SessionId { get; init; }
     public string? SessionState { get; init; }
     public string? Idle { get; init; }
     public string? SignIn { get; init; }
