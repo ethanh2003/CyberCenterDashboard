@@ -15,11 +15,12 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
     public string Detail => Enabled ? ConnectionStatus.Detail(Result) : "This workstation is outside the current pilot.";
     public string Refreshed => LastSuccess is { } last
         ? $"Last {last.ToLocalTime():HH:mm:ss}" + (IsStale && Result != SessionResult.Success ? " · stale" : "")
-        : "No successful refresh";
-    public Brush StatusColor => Result == SessionResult.Success && !IsStale ? Brushes.PaleGreen :
-        IsStale || Result == SessionResult.Unsupported
-            ? Brushes.Khaki : Brushes.LightSteelBlue;
-
+        : "";
+    public Brush StatusColor => !Enabled ? Brushes.LightSlateGray :
+        IsStale || Result == SessionResult.Unsupported ? Brushes.Khaki :
+        Result == SessionResult.Success ? Brushes.PaleGreen :
+        Result is SessionResult.Unavailable or SessionResult.Timeout ? Brushes.LightSalmon :
+        Brushes.LightSteelBlue;
     internal Workstation Workstation { get; } = workstation;
     internal bool Enabled { get; } = enabled;
     internal long NextAttempt { get; set; } = nextAttempt;
@@ -27,6 +28,8 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
     internal CancellationTokenSource? Cancellation { get; set; }
     internal DateTimeOffset? LastSuccess { get; private set; }
     internal SessionResult Result { get; private set; } = SessionResult.Waiting;
+    private bool reportedStale;
+    internal bool IsReady => CanOpen && !IsStale;
     private bool IsStale => LastSuccess is { } last && DateTimeOffset.UtcNow - last > TimeSpan.FromMinutes(2);
 
     internal void Update(SessionResult result, BitmapSource? frame = null)
@@ -35,8 +38,19 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
         Preview = frame;
         if (frame is not null)
             LastSuccess = DateTimeOffset.UtcNow;
-        Notify();
+        Notify(IsStale);
     }
 
-    internal void Notify() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    internal void CheckStaleness()
+    {
+        var stale = IsStale;
+        if (reportedStale != stale)
+            Notify(stale);
+    }
+
+    private void Notify(bool stale)
+    {
+        reportedStale = stale;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
 }

@@ -11,7 +11,7 @@ internal static class ConnectionStatus
     {
         SessionResult.Success => "Available",
         SessionResult.Waiting or SessionResult.Cancelled => "Waiting",
-        SessionResult.Unsupported => "Unsupported security",
+        SessionResult.Unsupported => "Unsupported",
         _ => "Unavailable"
     };
 

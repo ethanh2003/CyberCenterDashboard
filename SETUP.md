@@ -12,8 +12,7 @@ All 20 entries appear in pilot mode and the dashboard connects to the two select
 
 ## Layout and live view
 
-- Use **Columns** to choose between 1 and 10 columns.
-- Use **Tile size** to enlarge the grid from 100% to 200%. Use **Fit** to return to 100%. Scroll to reach tiles outside the window. Previews retain their aspect ratio.
+- The grid automatically switches between four and five columns as the window changes size. The header shows how many enabled workstations are ready and how many previews are refreshing. Scroll vertically when the window is too short to show every row.
 - Previews start immediately with up to eight active connections. The default interval is 30 seconds. Choose 15, 30, 60 or 120 seconds to suit the network and how often staff need updates. **Refresh now** queues a capture for every enabled workstation. Captures already running finish normally. Preview connections request 16-bit color to reduce traffic. Live views use full color.
 - Select an available preview to open its live feed full screen. Press **Esc** to return to a windowed live view, or **F11** to switch modes. **Back to grid** closes the live feed and requests a fresh preview. After a disconnect, **Retry** reconnects the live view.
 - Live sessions start in **View only**. Use **Take control** and confirm the named workstation to send keyboard and mouse input when the live image has focus. **Stop control**, **Esc**, or switching to another app returns to view-only mode. Returning to the grid or reconnecting also resets control.
@@ -25,7 +24,7 @@ All 20 entries appear in pilot mode and the dashboard connects to the two select
 | Available | The latest capture succeeded. |
 | Stale | The last successful preview is more than two minutes old. The last refresh time also marks an old capture when a newer attempt has failed. |
 | Unavailable | The workstation could not be reached, dropped its connection, or timed out. Its next scheduled preview will retry. |
-| Unsupported security | The workstation requires a VNC security mode this deployment cannot use. The dashboard connects to VNC servers that already allow access without a password. |
+| Unsupported | The workstation requires a VNC security mode this deployment cannot use. The dashboard connects to VNC servers that already allow access without a password. |
 | Pilot paused | This workstation is outside the current pilot. |
 
 The dashboard requests shared VNC sessions. Its helper holds images in memory and relays keyboard and mouse events only during confirmed live control. Actual input permissions come from the VNC server. The confirmation is a local safeguard and does not authenticate the operator. Clipboard and file transfers are disabled. Keep the existing VNC server configuration in place.

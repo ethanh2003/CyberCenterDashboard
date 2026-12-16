@@ -62,42 +62,27 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LayoutChanged(object sender, RoutedEventArgs args) => ResizeTiles();
-
-    private void FitTiles(object sender, RoutedEventArgs args)
-    {
-        TileSize.Value = TileSize.Minimum;
-        GridViewport.ScrollToHome();
-    }
-
     private void ViewportChanged(object sender, SizeChangedEventArgs args) => ResizeTiles();
 
     private void ResizeTiles()
     {
-        if (Tiles is null || TileSize is null || ColumnCount is null)
-            return;
-
-        var columns = (int)ColumnCount.Value;
+        var columns = GridViewport.ActualWidth >= 900 ? 5 : 4;
+        var rows = (tiles.Length + columns - 1) / columns;
         Tiles.Tag = columns;
-        // Use the outer viewport dimensions so scrollbars cannot cause a resize loop.
-        var viewportWidth = Math.Max(1, GridViewport.ActualWidth);
-        var viewportHeight = Math.Max(1, GridViewport.ActualHeight);
-        var width = Math.Max(viewportWidth, columns * 112);
-        var rows = Math.Max(1, (tiles.Length + columns - 1) / columns);
-        var minimumTileHeight = columns < 5 ? Math.Max(76, width / columns * 0.38) : 76;
-        var height = Math.Max(viewportHeight, rows * minimumTileHeight);
-        var scale = TileSize.Value / TileSize.Minimum;
-
-        // Leave room for a scrollbar when larger tiles or more rows overflow.
-        if (height * scale > viewportHeight)
-            width = Math.Max(width - SystemParameters.VerticalScrollBarWidth, columns * 112);
-        if (width * scale > viewportWidth)
-            height = Math.Max(height - SystemParameters.HorizontalScrollBarHeight, rows * minimumTileHeight);
-
-        Tiles.Width = Math.Floor(width * scale);
-        Tiles.Height = Math.Floor(height * scale);
+        Tiles.Height = Math.Max(GridViewport.ActualHeight, rows * 98);
     }
 
+    private void UpdateOverview()
+    {
+        var ready = tiles.Count(tile => tile.IsReady);
+        var enabled = tiles.Count(tile => tile.Enabled);
+        var refreshing = tiles.Count(tile => tile.Attempt is not null);
+        var text = $"{ready} of {enabled} ready";
+        if (refreshing > 0)
+            text += $"  ·  {refreshing} refreshing";
+        if (Overview.Text != text)
+            Overview.Text = text;
+    }
     private void RefreshRateChanged(object sender, SelectionChangedEventArgs args)
     {
         if (RefreshRate?.SelectedItem is not ComboBoxItem { Tag: string seconds } ||
@@ -126,7 +111,7 @@ public partial class MainWindow : Window
         var now = clock.ElapsedMilliseconds;
         var slots = PreviewConnections - tiles.Count(tile => tile.Attempt is not null);
         foreach (var tile in tiles)
-            tile.Notify();
+            tile.CheckStaleness();
 
         foreach (var tile in tiles.OrderBy(tile => tile.NextAttempt))
         {
@@ -140,6 +125,7 @@ public partial class MainWindow : Window
             tile.Attempt = Capture(tile, tile.Cancellation.Token);
             slots--;
         }
+        UpdateOverview();
     }
 
     private async Task Capture(Tile tile, CancellationToken token)

@@ -45,26 +45,27 @@ try {
     if ($tileCount -ne 20) { throw "Found $tileCount tiles" }
     'PASS all 20 tiles found in pilot grid'
 
-    $firstTile = Find-Named ($roster[0].label)
-    $originalWidth = $firstTile.Current.BoundingRectangle.Width
-    $slider = Find-Named 'Tile size' ([Windows.Automation.ControlType]::Slider)
-    $slider.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).SetValue(150)
-    $null = Wait-For {
-        if ($firstTile.Current.BoundingRectangle.Width -gt ($originalWidth * 1.3)) { $true }
-    } 'larger tiles'
-    Invoke-Button (Find-Named 'Fit tiles')
-    $null = Wait-For {
-        if ([Math]::Abs($originalWidth - $firstTile.Current.BoundingRectangle.Width) -lt 3) { $true }
-    } 'tiles reset to fit'
+    foreach ($oldControl in 'Columns', 'Tile size', 'Fit tiles') {
+        if ($null -ne (Find-Named $oldControl)) { throw "Unexpected layout control $oldControl" }
+    }
 
-    $columns = Find-Named 'Columns' ([Windows.Automation.ControlType]::Slider)
-    $columns.GetCurrentPattern([Windows.Automation.RangeValuePattern]::Pattern).SetValue(7)
+    $windowPattern = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+    $windowPattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
+    $transform = $window.GetCurrentPattern([Windows.Automation.TransformPattern]::Pattern)
+    $transform.Resize(760, 620)
     $null = Wait-For {
-        $sixthTile = Find-Named ($roster[5].label)
-        if ([Math]::Abs($firstTile.Current.BoundingRectangle.Top - $sixthTile.Current.BoundingRectangle.Top) -lt 2) { $true }
-    } 'seven-column grid'
-    'PASS tile sizing, Fit and column layout controls'
-
+        $firstTile = Find-Named ($roster[0].label)
+        $fifthTile = Find-Named ($roster[4].label)
+        if ($fifthTile.Current.BoundingRectangle.Top -gt $firstTile.Current.BoundingRectangle.Top) { $true }
+    } 'automatic four-column grid in a narrow window'
+    $transform.Resize(1150, 750)
+    $null = Wait-For {
+        $firstTile = Find-Named ($roster[0].label)
+        $fifthTile = Find-Named ($roster[4].label)
+        if ([Math]::Abs($firstTile.Current.BoundingRectangle.Top - $fifthTile.Current.BoundingRectangle.Top) -lt 2) { $true }
+    } 'automatic five-column grid in a wider window'
+    $windowPattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Maximized)
+    'PASS the grid reflows automatically and manual layout controls are gone'
     $tile = Wait-For {
         $element = Find-Named $Second
         if ($null -ne $element -and $element.Current.IsEnabled) { $element }
@@ -79,6 +80,12 @@ try {
             Select-Object -First 1
     }
 
+    $summaryPattern = [Windows.Automation.Condition]::TrueCondition
+    $null = Wait-For {
+        $window.FindAll([Windows.Automation.TreeScope]::Descendants, $summaryPattern) |
+            Where-Object { $_.Current.Name -match '^[12] of 2 ready(?:.+refreshing)?$' } |
+            Select-Object -First 1
+    } 'workstation status summary'
     $previousRefresh = Wait-For { Get-RefreshTime $tile } 'last preview refresh time'
     Start-Sleep -Milliseconds 1100
     Invoke-Button (Find-Named 'Refresh now')
