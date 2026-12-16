@@ -11,7 +11,7 @@ namespace CyberCenterDashboard;
 
 public partial class MainWindow : Window
 {
-    private const long Period = 60_000;
+    private long period = 30_000;
     private const int PreviewConnections = 8;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -98,6 +98,18 @@ public partial class MainWindow : Window
         Tiles.Height = Math.Floor(height * scale);
     }
 
+    private void RefreshRateChanged(object sender, SelectionChangedEventArgs args)
+    {
+        if (RefreshRate?.SelectedItem is not ComboBoxItem { Tag: string seconds } ||
+            !int.TryParse(seconds, out var interval))
+            return;
+        var newPeriod = interval * 1000L;
+        var now = clock.ElapsedMilliseconds;
+        foreach (var tile in tiles.Where(tile => tile.NextAttempt > now))
+            tile.NextAttempt = Math.Max(now, tile.NextAttempt + newPeriod - period);
+        period = newPeriod;
+    }
+
     private void RefreshNow(object sender, RoutedEventArgs args)
     {
         var now = clock.ElapsedMilliseconds;
@@ -123,7 +135,7 @@ public partial class MainWindow : Window
             if (!tile.Enabled || tile.Attempt is not null || tile == liveTile)
                 continue;
 
-            tile.NextAttempt = now + Period;
+            tile.NextAttempt = now + period;
             tile.Cancellation = new();
             tile.Attempt = Capture(tile, tile.Cancellation.Token);
             slots--;
@@ -182,7 +194,21 @@ public partial class MainWindow : Window
         if (liveTile is null)
             return;
 
-        if (args.Key == Key.Escape && previousWindowState is not null)
+        if (ControlPrompt.Visibility == Visibility.Visible)
+        {
+            if (args.Key == Key.Escape)
+            {
+                CancelControl(sender, args);
+                args.Handled = true;
+            }
+            return;
+        }
+        if (args.Key == Key.Escape && controlling)
+        {
+            StopControl();
+            args.Handled = true;
+        }
+        else if (args.Key == Key.Escape && previousWindowState is not null)
         {
             SetFullScreen(false);
             args.Handled = true;
@@ -192,20 +218,28 @@ public partial class MainWindow : Window
             ToggleFullScreen(sender, args);
             args.Handled = true;
         }
+        else
+        {
+            SendRemoteKey(args, down: true);
+        }
     }
 
     private void BeginLive()
     {
         var tile = liveTile!;
         liveCancellation?.Dispose();
+        remoteInput?.Dispose();
         liveCancellation = new();
+        remoteInput = new();
+        liveReady = false;
+        SetControlDisplay();
         BackButton.IsEnabled = true;
         RetryButton.Visibility = Visibility.Collapsed;
         UpdateLive("Connecting");
-        liveTask = ShowLive(tile, liveCancellation.Token);
+        liveTask = ShowLive(tile, remoteInput, liveCancellation.Token);
     }
 
-    private async Task ShowLive(Tile tile, CancellationToken token)
+    private async Task ShowLive(Tile tile, RemoteInput input, CancellationToken token)
     {
         var result = await Task.Run(() => ViewerSession.Run(tile.Workstation, true, frame =>
             Dispatcher.InvokeAsync(() =>
@@ -213,11 +247,18 @@ public partial class MainWindow : Window
                 if (token.IsCancellationRequested)
                     return;
                 LiveImage.Source = frame;
-                UpdateLive("Live · View only");
-            }, DispatcherPriority.Background, token).Task, token));
+                if (!liveReady)
+                {
+                    liveReady = true;
+                    SetControlDisplay();
+                }
+            }, DispatcherPriority.Background, token).Task, token, input));
 
         if (token.IsCancellationRequested)
             return;
+        liveReady = false;
+        StopControl();
+        SetControlDisplay();
         LiveImage.Source = null;
         tile.Update(result);
         UpdateLive(ConnectionStatus.Detail(result));
@@ -237,6 +278,9 @@ public partial class MainWindow : Window
         if (closing || navigating || liveTile is not { } tile)
             return;
         navigating = true;
+        liveReady = false;
+        StopControl();
+        SetControlDisplay();
         BackButton.IsEnabled = false;
         RetryButton.Visibility = Visibility.Collapsed;
         liveCancellation?.Cancel();
@@ -244,6 +288,8 @@ public partial class MainWindow : Window
             await task;
         liveCancellation?.Dispose();
         liveCancellation = null;
+        remoteInput?.Dispose();
+        remoteInput = null;
         liveTask = null;
         liveTile = null;
         LiveImage.Source = null;
@@ -266,6 +312,7 @@ public partial class MainWindow : Window
             return;
 
         closing = true;
+        StopControl();
         IsEnabled = false;
         timer.Stop();
         liveCancellation?.Cancel();
@@ -276,6 +323,7 @@ public partial class MainWindow : Window
             .Append(liveTask ?? Task.CompletedTask));
         await Dispatcher.Yield();
         liveCancellation?.Dispose();
+        remoteInput?.Dispose();
         readyToClose = true;
         Close();
     }

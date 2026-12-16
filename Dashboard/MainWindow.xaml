@@ -3,7 +3,7 @@
   xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
   Title="CyberCenter Dashboard" WindowState="Maximized" Width="1200" Height="800"
   MinWidth="700" MinHeight="520" Background="#0D1724" Foreground="#F1F6FD"
-  FontFamily="Segoe UI" Closing="OnClosing" PreviewKeyDown="OnPreviewKeyDown">
+  FontFamily="Segoe UI" Closing="OnClosing" PreviewKeyDown="OnPreviewKeyDown" PreviewKeyUp="OnPreviewKeyUp" Deactivated="OnDeactivated">
   <Grid x:Name="Root" Margin="18,12">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -14,8 +14,18 @@
                  VerticalAlignment="Center" Margin="0,0,16,4"/>
       <TextBlock x:Name="PilotLabel" VerticalAlignment="Center" Margin="0,0,16,4"
                  Foreground="{StaticResource Muted}" Visibility="Collapsed" Text="Pilot mode"/>
+      <StackPanel Orientation="Horizontal" Margin="0,0,14,4">
+        <Button Content="Refresh now" Click="RefreshNow"/>
+        <ComboBox x:Name="RefreshRate" SelectedIndex="1" SelectionChanged="RefreshRateChanged" Margin="6,0,0,0"
+                  VerticalAlignment="Center" AutomationProperties.Name="Preview refresh interval"
+                  ToolTip="Time between automatic preview refreshes">
+          <ComboBoxItem Tag="15" Content="15 s"/>
+          <ComboBoxItem Tag="30" Content="30 s"/>
+          <ComboBoxItem Tag="60" Content="60 s"/>
+          <ComboBoxItem Tag="120" Content="120 s"/>
+        </ComboBox>
+      </StackPanel>
       <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-        <Button Content="Refresh now" Click="RefreshNow" Margin="0,0,14,0"/>
         <TextBlock Text="Columns" VerticalAlignment="Center" Margin="0,0,6,0"/>
         <Slider x:Name="ColumnCount" Width="78" VerticalAlignment="Center" Minimum="1" Maximum="10"
                 Value="5" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1"
@@ -68,12 +78,30 @@
         <Button x:Name="BackButton" DockPanel.Dock="Left" Content="Back to grid" Click="BackToGrid" Margin="0,0,12,0"/>
         <Button x:Name="FullScreenButton" DockPanel.Dock="Right" Content="Full screen" Click="ToggleFullScreen"
                 Margin="8,0,0,0"/>
+        <Button x:Name="ControlButton" DockPanel.Dock="Right" Content="Take control" Click="ChangeControl"
+                IsEnabled="False" Margin="8,0,0,0"/>
         <Button x:Name="RetryButton" DockPanel.Dock="Right" Content="Retry" Click="RetryLive" Visibility="Collapsed"/>
         <TextBlock x:Name="LiveTitle" FontSize="17" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
-      <Border Grid.Row="1" Background="#090F18" ClipToBounds="True">
+      <Border x:Name="LiveSurface" Grid.Row="1" Background="#090F18" ClipToBounds="True" Focusable="True"
+              MouseDown="OnRemoteDown" MouseUp="OnRemoteUp" MouseMove="OnRemoteMove"
+              MouseWheel="OnRemoteWheel" LostKeyboardFocus="OnSurfaceLostKeyboardFocus">
         <Image x:Name="LiveImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
       </Border>
+      <Grid x:Name="ControlPrompt" Grid.RowSpan="2" Visibility="Collapsed" Background="#C0090F18"
+            KeyboardNavigation.TabNavigation="Cycle">
+        <Border HorizontalAlignment="Center" VerticalAlignment="Center" MinWidth="340" Padding="20"
+                Background="{StaticResource Panel}" CornerRadius="8" BorderBrush="#47617B" BorderThickness="1">
+          <StackPanel MaxWidth="440">
+            <TextBlock Text="Take control" FontSize="19" FontWeight="SemiBold"/>
+            <TextBlock x:Name="ControlPromptText" TextWrapping="Wrap" Margin="0,8,0,18"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="CancelControlButton" Content="Cancel" Click="CancelControl" Margin="0,0,8,0"/>
+              <Button Content="Confirm control" Click="ConfirmControl"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
   </Grid>
 </Window>

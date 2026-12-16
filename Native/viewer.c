@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <rfb/rfbclient.h>
+#include "remote_input.h"
 
 enum { FAILURE = 10, UNSUPPORTED = 21 };
 static int result = FAILURE;
@@ -19,11 +20,10 @@ static size_t missing;
 static int updated;
 static int complete_update;
 
-static unsigned __stdcall watch_parent(void *unused)
+static unsigned __stdcall watch_parent(void *process)
 {
-    (void)unused;
-    /* The parent's private stdin pipe remains open for the session lifetime. */
-    (void)getchar();
+    WaitForSingleObject(process, INFINITE);
+    CloseHandle(process);
     ExitProcess(FAILURE);
     return 0;
 }
@@ -47,7 +47,7 @@ static rfbBool allocate_frame(rfbClient *client)
     free(frame);
     free(coverage);
     coverage = NULL;
-    frame = calloc(pixels, 4);
+    frame = calloc(pixels, client->format.bitsPerPixel / 8);
     client->frameBuffer = frame;
     missing = pixels;
     updated = 0;
@@ -110,23 +110,33 @@ static int emit_frame(const rfbClient *client, int live)
     const uint32_t dimensions[] = {width, height};
     if (fwrite(dimensions, sizeof dimensions, 1, stdout) != 1)
         return 0;
-    if (width == (uint32_t)client->width && height == (uint32_t)client->height)
+    if (live)
         return fwrite(frame, 4, (size_t)width * height, stdout) == (size_t)width * height
             && fflush(stdout) == 0;
 
     uint8_t row[480 * 4];
     for (uint32_t y = 0; y < height; ++y) {
         size_t offset = (size_t)(y * client->height / height) * client->width;
-        for (uint32_t x = 0; x < width; ++x)
-            memcpy(row + x * 4, frame + (offset + x * client->width / width) * 4, 4);
+        for (uint32_t x = 0; x < width; ++x) {
+            size_t index = (offset + x * client->width / width) * 2;
+            uint16_t color = (uint16_t)(frame[index] | (frame[index + 1] << 8));
+            uint8_t blue = color & 31;
+            uint8_t green = (color >> 5) & 63;
+            uint8_t red = (color >> 11) & 31;
+            row[x * 4] = (blue << 3) | (blue >> 2);
+            row[x * 4 + 1] = (green << 2) | (green >> 4);
+            row[x * 4 + 2] = (red << 3) | (red >> 2);
+            row[x * 4 + 3] = 0;
+        }
         if (fwrite(row, 4, width, stdout) != width)
             return 0;
     }
     return fflush(stdout) == 0;
 }
 
-static void receive_frames(rfbClient *client, int live)
+static void receive_frames(rfbClient *client, struct remote_input *input)
 {
+    int live = input != NULL;
     ULONGLONG next_frame = 0;
     for (;;) {
         if (updated && !missing && GetTickCount64() >= next_frame) {
@@ -140,7 +150,9 @@ static void receive_frames(rfbClient *client, int live)
             next_frame = GetTickCount64() + 100;
         }
 
-        int ready = WaitForMessage(client, 50000);
+        if (live && !receive_live_input(client, input))
+            return;
+        int ready = WaitForMessage(client, live ? 15000 : 50000);
         if (ready < 0 || (ready > 0 && !HandleRFBServerMessage(client)))
             return;
         if (complete_update) {
@@ -154,7 +166,7 @@ static void receive_frames(rfbClient *client, int live)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4 || (strcmp(argv[3], "preview") && strcmp(argv[3], "live")))
+    if (argc != 5 || (strcmp(argv[3], "preview") && strcmp(argv[3], "live")))
         return FAILURE;
     char *end;
     long port = strtol(argv[2], &end, 10);
@@ -163,14 +175,23 @@ int main(int argc, char **argv)
 
     if (_setmode(_fileno(stdin), _O_BINARY) < 0 || _setmode(_fileno(stdout), _O_BINARY) < 0)
         return FAILURE;
-    uintptr_t watchdog = _beginthreadex(NULL, 0, watch_parent, NULL, 0, NULL);
-    if (!watchdog)
+    unsigned long parent_id = strtoul(argv[4], &end, 10);
+    if (*end || !parent_id)
         return FAILURE;
+    HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)parent_id);
+    if (!parent)
+        return FAILURE;
+    uintptr_t watchdog = _beginthreadex(NULL, 0, watch_parent, parent, 0, NULL);
+    if (!watchdog) {
+        CloseHandle(parent);
+        return FAILURE;
+    }
     CloseHandle((HANDLE)watchdog);
 
     rfbClientLog = classify;
     rfbClientErr = classify;
-    rfbClient *client = rfbGetClient(8, 3, 4);
+    int live = strcmp(argv[3], "live") == 0;
+    rfbClient *client = rfbGetClient(live ? 8 : 5, 3, live ? 4 : 2);
     if (!client)
         return FAILURE;
     free(client->serverHost);
@@ -184,9 +205,13 @@ int main(int argc, char **argv)
     client->appData.encodingsString = "hextile raw";
     client->appData.scaleSetting = 0;
     client->canHandleNewFBSize = TRUE;
-    client->format.redShift = 16;
-    client->format.greenShift = 8;
+    client->format.redShift = live ? 16 : 11;
+    client->format.greenShift = live ? 8 : 5;
     client->format.blueShift = 0;
+    if (!live) {
+        client->format.depth = 16;
+        client->format.greenMax = 63;
+    }
     client->GetPassword = NULL;
     client->MallocFrameBuffer = allocate_frame;
     client->GotFrameBufferUpdate = changed;
@@ -195,7 +220,10 @@ int main(int argc, char **argv)
     const uint32_t schemes[] = {rfbNoAuth, 0};
     SetClientAuthSchemes(client, schemes, -1);
     if (rfbInitClient(client, NULL, NULL)) {
-        receive_frames(client, strcmp(argv[3], "live") == 0);
+        struct remote_input input = {0};
+        receive_frames(client, live ? &input : NULL);
+        if (live)
+            release_live_input(client, &input);
         rfbClientCleanup(client);
     }
     free(frame);

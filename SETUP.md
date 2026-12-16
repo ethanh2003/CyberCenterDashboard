@@ -14,8 +14,9 @@ All 20 entries appear in pilot mode and the dashboard connects to the two select
 
 - Use **Columns** to choose between 1 and 10 columns.
 - Use **Tile size** to enlarge the grid from 100% to 200%. Use **Fit** to return to 100%. Scroll to reach tiles outside the window. Previews retain their aspect ratio.
-- Previews start immediately in groups of up to eight and refresh about once a minute. Use **Refresh now** to queue another capture for every enabled workstation. Captures already running finish normally.
+- Previews start immediately with up to eight active connections. The default interval is 30 seconds. Choose 15, 30, 60 or 120 seconds to suit the network and how often staff need updates. **Refresh now** queues a capture for every enabled workstation. Captures already running finish normally. Preview connections request 16-bit color to reduce traffic. Live views use full color.
 - Select an available preview to open its live feed full screen. Press **Esc** to return to a windowed live view, or **F11** to switch modes. **Back to grid** closes the live feed and requests a fresh preview. After a disconnect, **Retry** reconnects the live view.
+- Live sessions start in **View only**. Use **Take control** and confirm the named workstation to send keyboard and mouse input when the live image has focus. **Stop control**, **Esc**, or switching to another app returns to view-only mode. Returning to the grid or reconnecting also resets control.
 - Close the window to end the dashboard's connections.
 
 | Status | Meaning |
@@ -27,17 +28,17 @@ All 20 entries appear in pilot mode and the dashboard connects to the two select
 | Unsupported security | The workstation requires a VNC security mode this deployment cannot use. The dashboard connects to VNC servers that already allow access without a password. |
 | Pilot paused | This workstation is outside the current pilot. |
 
-The dashboard requests shared VNC sessions. Its helper only requests framebuffer data and holds screen images in memory. Keep the existing VNC server configuration in place.
+The dashboard requests shared VNC sessions. Its helper holds images in memory and relays keyboard and mouse events only during confirmed live control. Actual input permissions come from the VNC server. The confirmation is a local safeguard and does not authenticate the operator. Clipboard and file transfers are disabled. Keep the existing VNC server configuration in place.
 
 ## Roster and pilot
 
 Place your own `roster.json` beside the executable before launching a build made from the public source. There must be 20 entries, each with a unique label and hostname and a valid port. The example roster shows the format using reserved test domains.
 
-1. From the staff PC, open an existing VNC viewer and leave it connected while opening and closing dashboard previews and live feeds. Confirm that the existing session stays connected. Verify that keyboard and mouse actions, pasting and resizing the dashboard cause no action on the remote workstation.
+1. From the staff PC, open an existing VNC viewer and leave it connected while opening and closing dashboard previews and live feeds. Confirm that the existing session stays connected. Verify that keyboard and mouse actions, pasting and resizing the dashboard cause no action while viewing. On an approved test endpoint, confirm control and verify keyboard and mouse input, then stop control and verify that viewing continues without input.
 2. Launch the full roster after the pilot clears. Confirm reachability, preview cadence and that unreachable workstations leave the rest of the grid responsive. Record the result for each entry.
 
 ## Build and verify
 
 Use the .NET 10 SDK, CMake 3.31 and an x64 MinGW-w64 toolchain on a development machine. Put CMake and MinGW on PATH and run `Publish.ps1` from the source folder. The build downloads LibVNCServer 0.9.15 if a local archive is unavailable and checks the pinned SHA-256.
 
-Build the Verification project into a separate output folder, copy the published CyberCenterVnc.exe beside Verification.dll and run `dotnet Verification.dll`. The loopback fixture covers split frames, color and aspect ratio, live updates, shared session requests, ignored incoming clipboard text, unsupported security, timeout cleanup and recovery.
+Build the Verification project into a separate output folder, copy the published CyberCenterVnc.exe beside Verification.dll and run `dotnet Verification.dll`. The loopback fixture covers split frames, color and aspect ratio, live updates, shared session requests, ignored incoming clipboard text, control gating and key release, unsupported security, timeout cleanup and recovery.

@@ -7,7 +7,7 @@ using CyberCenterDashboard;
 
 using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
 var token = limit.Token;
-await Task.WhenAll(CheckPreview(), CheckLive(), CheckUnsupported(), CheckTimeout(), CheckRecovery());
+await Task.WhenAll(CheckPreview(), CheckLive(), CheckControl(), CheckUnsupported(), CheckTimeout(), CheckRecovery());
 Console.WriteLine("Controlled VNC verification passed.");
 
 async Task CheckPreview()
@@ -38,10 +38,10 @@ async Task CheckLive()
 {
     await RunFixture(async stream =>
     {
-        await StartFrames(stream);
-        await SendFrame(stream, 255);
+        await StartFrames(stream, live: true);
+        await SendFrame(stream, 255, live: true);
         await Request(stream, true);
-        await SendFrame(stream, 0);
+        await SendFrame(stream, 0, live: true);
         await Request(stream, true);
         // Send clipboard text in the server-to-client direction. The client must remain silent.
         await stream.WriteAsync(new byte[] { 3, 0, 0, 0, 0, 0, 0, 4, 116, 101, 115, 116 }, token);
@@ -68,6 +68,84 @@ async Task CheckLive()
             "Live updates and interrupted connection");
     });
     Console.WriteLine("PASS live updates, shared flag, incoming clipboard ignored and connection drop");
+}
+
+async Task CheckControl()
+{
+    using var input = new RemoteInput();
+    using var disconnect = CancellationTokenSource.CreateLinkedTokenSource(token);
+    var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var beforeConfirm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    await RunFixture(async stream =>
+    {
+        await StartFrames(stream, live: true);
+        await SendFrame(stream, 255, live: true);
+        await Request(stream, true);
+        await ready.Task.WaitAsync(token);
+        await AssertQuiet(stream);
+        beforeConfirm.SetResult();
+        await KeyMessage(stream, 'a', true);
+        await PointerMessage(stream, 12, 20, 1);
+        await PointerMessage(stream, 12, 20, 9);
+        await PointerMessage(stream, 12, 20, 1);
+        await KeyMessage(stream, 'a', false);
+        await PointerMessage(stream, 12, 20, 0);
+        await KeyMessage(stream, 'b', true);
+        await PointerMessage(stream, 40, 55, 1);
+        disconnect.Cancel();
+        await KeyMessage(stream, 'b', false);
+        await PointerMessage(stream, 40, 55, 0);
+        Check(await stream.ReadAsync(new byte[1], token) == 0, "Disconnect closed the connection");
+    }, async station =>
+    {
+        var result = await ViewerSession.Run(station, true, async _ =>
+        {
+            input.Send(RemoteCommand.Key, 'z', 1);
+            input.Send(RemoteCommand.Pointer, 1, 1, 1);
+            ready.SetResult();
+            await beforeConfirm.Task.WaitAsync(token);
+            input.Send(RemoteCommand.Enable);
+            input.Send(RemoteCommand.Key, 'a', 1);
+            input.Send(RemoteCommand.Pointer, 12, 20, 1);
+            input.Send(RemoteCommand.Wheel, 12, 20, 1);
+            input.Send(RemoteCommand.Disable);
+            input.Send(RemoteCommand.Key, 'z', 1);
+            input.Send(RemoteCommand.Pointer, 1, 1, 1);
+            input.Send(RemoteCommand.Enable);
+            input.Send(RemoteCommand.Key, 'b', 1);
+            input.Send(RemoteCommand.Pointer, 40, 55, 1);
+        }, disconnect.Token, input);
+        Check(result == SessionResult.Cancelled, "Live input session disconnected cleanly");
+    });
+    Console.WriteLine("PASS view-only input gating, mouse and keyboard forwarding, and release on stop and disconnect");
+}
+
+async Task AssertQuiet(Stream stream)
+{
+    using var quiet = CancellationTokenSource.CreateLinkedTokenSource(token);
+    quiet.CancelAfter(200);
+    try
+    {
+        await stream.ReadExactlyAsync(new byte[1], quiet.Token);
+        throw new InvalidDataException("Input was sent before control was enabled");
+    }
+    catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+}
+
+async Task KeyMessage(Stream stream, int key, bool down)
+{
+    var message = await Read(stream, 8);
+    Check(message[0] == 4 && message[1] == (down ? 1 : 0) &&
+        BinaryPrimitives.ReadInt32BigEndian(message.AsSpan(4)) == key, "Expected remote key event");
+}
+
+async Task PointerMessage(Stream stream, int x, int y, int mask)
+{
+    var message = await Read(stream, 6);
+    Check(message[0] == 5 && message[1] == mask &&
+        BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(2)) == x &&
+        BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(4)) == y, "Expected remote pointer event");
 }
 
 async Task CheckUnsupported()
@@ -159,7 +237,7 @@ async Task SelectSecurity(Stream stream, byte scheme)
     Check((await Read(stream, 1))[0] == scheme, "VNC security choice");
 }
 
-async Task StartFrames(Stream stream)
+async Task StartFrames(Stream stream, bool live = false)
 {
     await SelectSecurity(stream, 1);
     await stream.WriteAsync(new byte[4], token);
@@ -171,7 +249,9 @@ async Task StartFrames(Stream stream)
     format.CopyTo(init, 4);
     await stream.WriteAsync(init, token);
     var pixelFormat = await Read(stream, 20);
-    Check(pixelFormat[0] == 0 && pixelFormat.AsSpan(4, 13).SequenceEqual(format.AsSpan(0, 13)),
+    byte[] previewFormat = [16, 16, 0, 1, 0, 31, 0, 63, 0, 31, 11, 5, 0];
+    var expected = live ? format.AsSpan(0, 13) : previewFormat.AsSpan();
+    Check(pixelFormat[0] == 0 && pixelFormat.AsSpan(4, 13).SequenceEqual(expected),
         "Client pixel format");
     var encodings = await Read(stream, 4);
     Check(encodings[0] == 2, "Client encoding message");
@@ -187,13 +267,14 @@ async Task Request(Stream stream, bool incremental)
           BinaryPrimitives.ReadUInt16BigEndian(message.AsSpan(8)) == 360, "Full desktop dimensions requested");
 }
 
-async Task SendFrame(Stream stream, byte red, bool split = false)
+async Task SendFrame(Stream stream, byte red, bool split = false, bool live = false)
 {
     await stream.WriteAsync(new byte[] { 0, 0, 0, split ? (byte)2 : (byte)1 }, token);
     var height = split ? 180 : 360;
-    var pixels = new byte[640 * height * 4];
-    for (var index = 2; index < pixels.Length; index += 4)
-        pixels[index] = red;
+    var bytesPerPixel = live ? 4 : 2;
+    var pixels = new byte[640 * height * bytesPerPixel];
+    for (var index = 0; index < pixels.Length; index += bytesPerPixel)
+        pixels[index + (live ? 2 : 1)] = live ? red : (byte)(red & 0xf8);
     for (var y = 0; y < 360; y += height)
     {
         var rect = new byte[12];

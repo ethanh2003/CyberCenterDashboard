@@ -1,6 +1,6 @@
 # CyberCenter Dashboard
 
-A Windows desktop dashboard for 20 VNC workstations. It loads view-only previews in parallel, supports manual refresh and opens a selected live feed full screen. Staff can choose the number of grid columns and enlarge the tiles.
+A Windows desktop dashboard for 20 VNC workstations. It loads view-only previews in parallel, supports adjustable refresh intervals and opens a selected live feed full screen. Staff can take keyboard and mouse control of the selected workstation after confirming. Staff can choose the number of grid columns and enlarge the tiles.
 
 Built with WPF on .NET 10 and a separate LibVNCClient helper. The dashboard connects to existing VNC endpoints that allow a shared connection without a password.
 

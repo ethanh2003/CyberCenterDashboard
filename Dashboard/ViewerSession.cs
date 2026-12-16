@@ -9,9 +9,10 @@ namespace CyberCenterDashboard;
 internal static class ViewerSession
 {
     internal static async Task<SessionResult> Run(Workstation workstation, bool live,
-        Func<BitmapSource, Task> receive, CancellationToken token)
+        Func<BitmapSource, Task> receive, CancellationToken token, RemoteInput? input = null)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, input?.Failure ?? default);
+        using var stopWriting = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
         var deadline = timeout.Token;
         using var process = new Process
@@ -28,15 +29,18 @@ internal static class ViewerSession
         process.StartInfo.ArgumentList.Add(workstation.Hostname);
         process.StartInfo.ArgumentList.Add(workstation.Port.ToString(System.Globalization.CultureInfo.InvariantCulture));
         process.StartInfo.ArgumentList.Add(live ? "live" : "preview");
+        process.StartInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
         var started = false;
+        Task? writer = null;
         try
         {
             deadline.ThrowIfCancellationRequested();
             started = process.Start();
             if (!started)
                 return SessionResult.Unavailable;
-            // Keep stdin open so the helper can detect the parent exiting.
+            if (input is not null)
+                writer = input.WriteTo(process.StandardInput.BaseStream, stopWriting.Token);
             var discardErrors = process.StandardError.BaseStream.CopyToAsync(Stream.Null);
             var output = process.StandardOutput.BaseStream;
             var header = new byte[8];
@@ -82,7 +86,9 @@ internal static class ViewerSession
         }
         catch (OperationCanceledException)
         {
-            return token.IsCancellationRequested ? SessionResult.Cancelled : SessionResult.Timeout;
+            if (token.IsCancellationRequested)
+                return SessionResult.Cancelled;
+            return input?.Failure.IsCancellationRequested == true ? SessionResult.Unavailable : SessionResult.Timeout;
         }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
         {
@@ -90,14 +96,27 @@ internal static class ViewerSession
         }
         finally
         {
+            stopWriting.Cancel();
             if (started)
             {
+                if (live && !process.HasExited)
+                {
+                    try { process.StandardInput.Close(); }
+                    catch (IOException) { }
+
+                    // Give the helper a chance to release any held keys and buttons.
+                    using var grace = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
+                    try { await process.WaitForExitAsync(grace.Token); }
+                    catch (OperationCanceledException) { }
+                }
                 if (!process.HasExited)
                 {
                     try { process.Kill(); }
                     catch (InvalidOperationException) { }
                 }
                 await process.WaitForExitAsync();
+                if (writer is not null)
+                    await writer;
             }
         }
     }

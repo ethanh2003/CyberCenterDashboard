@@ -106,6 +106,21 @@ try {
     $null = Wait-For { Find-Named $liveLabel } 'live view did not disconnect while switching modes'
     'PASS clicking a preview opens full screen and toggling preserves the live view'
 
+    function Answer-ControlConfirmation($answer) {
+        Invoke-Button (Find-Named 'Take control' ([Windows.Automation.ControlType]::Button))
+        $null = Wait-For { Find-Named "Send your keyboard and mouse input to ${Second}?" } 'named workstation confirmation'
+        $button = Wait-For { Find-Named $answer ([Windows.Automation.ControlType]::Button) } 'confirmation action'
+        Invoke-Button $button
+    }
+
+    Answer-ControlConfirmation 'Cancel'
+    $null = Wait-For { Find-Named $liveLabel } 'declining control preserves view-only mode'
+    Answer-ControlConfirmation 'Confirm control'
+    $null = Wait-For { Find-Named "$Second  $dot  Live $dot Controlling" } 'confirmed control mode'
+    Invoke-Button (Find-Named 'Stop control' ([Windows.Automation.ControlType]::Button))
+    $null = Wait-For { Find-Named $liveLabel } 'view-only mode restored'
+    'PASS confirmation can decline or enable control and Stop control restores view-only mode'
+
     Invoke-Button (Find-Named 'Back to grid')
     $tile = Wait-For {
         $element = Find-Named $Second

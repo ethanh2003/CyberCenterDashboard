@@ -24,7 +24,7 @@ FetchContent_Declare(libvncserver
   PATCH_COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/ConfigureLibVncClient.cmake")
 FetchContent_MakeAvailable(libvncserver)
 
-add_executable(CyberCenterVnc viewer.c)
+add_executable(CyberCenterVnc viewer.c remote_input.c)
 target_link_libraries(CyberCenterVnc PRIVATE vncclient)
 if(MINGW)
   target_compile_options(CyberCenterVnc PRIVATE -Wall -Wextra -Werror)
