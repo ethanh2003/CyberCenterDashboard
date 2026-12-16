@@ -1,7 +1,8 @@
 param(
     [string]$Published = (Join-Path $PSScriptRoot '..\dist\CyberCenterDashboard-win-x64'),
     [Parameter(Mandatory)][string]$First,
-    [Parameter(Mandatory)][string]$Second
+    [Parameter(Mandatory)][string]$Second,
+    [switch]$CheckWorkstationInfo
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -80,6 +81,27 @@ try {
             Select-Object -First 1
     }
 
+    if ($CheckWorkstationInfo) {
+        $helpText = Wait-For {
+            $details = $tile.Current.HelpText
+            if ($details -match '(?m)^Console user  (?!User unknown|No user signed in)(.+)$' -and
+                $details -match '(?m)^Signed in  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^Idle  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^Windows  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^Last boot  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^Model  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^RAM  (?!Unknown)(.+)$' -and
+                $details -match '(?m)^System drive.+free of') { $details }
+        } 'workstation hover information'
+        $account = [regex]::Match($helpText, '(?m)^Console user  ([^\r\n]+)').Groups[1].Value
+        $name = ($account -split '\\')[-1]
+        $usernameCondition = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::NameProperty, $name)
+        $null = Wait-For {
+            $tile.FindFirst([Windows.Automation.TreeScope]::Descendants, $usernameCondition)
+        } 'current username in the tile'
+        'PASS current username and workstation hover details (username withheld)'
+    }
     $summaryPattern = [Windows.Automation.Condition]::TrueCondition
     $null = Wait-For {
         $window.FindAll([Windows.Automation.TreeScope]::Descendants, $summaryPattern) |

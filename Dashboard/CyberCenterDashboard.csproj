@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="roster.json" CopyToOutputDirectory="Always" />
+    <None Update="Read-WorkstationInfo.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Update="roster.example.json" TargetPath="roster.json" CopyToOutputDirectory="Always"
           Condition="!Exists('roster.json')" />
   </ItemGroup>

@@ -12,7 +12,21 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
     public BitmapSource? Preview { get; private set; }
     public string Status => !Enabled ? "Pilot paused" :
         IsStale && Result == SessionResult.Success ? "Stale" : ConnectionStatus.Name(Result);
-    public string Detail => Enabled ? ConnectionStatus.Detail(Result) : "This workstation is outside the current pilot.";
+    public string UserText => !Enabled ? "" : Info?.UserText ?? "Checking sign-in…";
+    public string HoverText
+    {
+        get
+        {
+            if (!Enabled)
+                return $"{Label}\nThis workstation is outside the current pilot.";
+
+            var preview = $"{Label}  ·  Preview {Status.ToLowerInvariant()}\n{ConnectionStatus.Detail(Result)}";
+            if (LastSuccess is { } last)
+                preview += $"\nLast preview  {last.ToLocalTime():g}";
+
+            return preview + "\n\n" + (Info?.FormatDetails() ?? "Checking workstation details…");
+        }
+    }
     public string Refreshed => LastSuccess is { } last
         ? $"Last {last.ToLocalTime():HH:mm:ss}" + (IsStale && Result != SessionResult.Success ? " · stale" : "")
         : "";
@@ -21,6 +35,7 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
         Result == SessionResult.Success ? Brushes.PaleGreen :
         Result is SessionResult.Unavailable or SessionResult.Timeout ? Brushes.LightSalmon :
         Brushes.LightSteelBlue;
+    private WorkstationInfo? Info { get; set; }
     internal Workstation Workstation { get; } = workstation;
     internal bool Enabled { get; } = enabled;
     internal long NextAttempt { get; set; } = nextAttempt;
@@ -39,6 +54,13 @@ public sealed class Tile(Workstation workstation, bool enabled, long nextAttempt
         if (frame is not null)
             LastSuccess = DateTimeOffset.UtcNow;
         Notify(IsStale);
+    }
+
+    internal void UpdateInfo(WorkstationInfo info)
+    {
+        Info = info;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(UserText)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HoverText)));
     }
 
     internal void CheckStaleness()

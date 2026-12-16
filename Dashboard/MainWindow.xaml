@@ -44,8 +44,16 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate>
             <Button Margin="4" Padding="7,5" Click="OpenTile" IsEnabled="{Binding CanOpen}"
-                    AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Detail}" ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.Name="{Binding Label}" AutomationProperties.HelpText="{Binding HoverText}"
+                    ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="45000"
                     Background="{StaticResource Panel}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+              <Button.ToolTip>
+                <ToolTip Background="{StaticResource Panel}" Foreground="#F1F6FD"
+                         BorderBrush="{StaticResource PanelBorder}" Padding="12">
+                  <TextBlock MaxWidth="360" TextWrapping="Wrap"
+                             Text="{Binding PlacementTarget.DataContext.HoverText, RelativeSource={RelativeSource AncestorType=ToolTip}}"/>
+                </ToolTip>
+              </Button.ToolTip>
               <Grid>
                 <Grid.RowDefinitions>
                   <RowDefinition Height="Auto"/>
@@ -62,8 +70,12 @@
                 <Border Grid.Row="1" Background="#0A111B" CornerRadius="4" ClipToBounds="True">
                   <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Border>
-                <TextBlock Grid.Row="2" Text="{Binding Refreshed}" Foreground="{StaticResource Muted}" FontSize="11"
-                           TextTrimming="CharacterEllipsis" Margin="2,4,2,0"/>
+                <DockPanel Grid.Row="2" Margin="2,4,2,0">
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding Refreshed}" Foreground="{StaticResource Muted}"
+                             FontSize="11" Margin="6,0,0,0"/>
+                  <TextBlock Text="{Binding UserText}" Foreground="#F1F6FD" FontSize="11"
+                             TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
               </Grid>
             </Button>
           </DataTemplate>
@@ -80,7 +92,10 @@
           <Button x:Name="ControlButton" DockPanel.Dock="Right" Content="Take control" Click="ChangeControl"
                   IsEnabled="False" Margin="8,0,0,0"/>
           <Button x:Name="RetryButton" DockPanel.Dock="Right" Content="Retry" Click="RetryLive" Visibility="Collapsed"/>
-          <TextBlock x:Name="LiveTitle" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          <StackPanel VerticalAlignment="Center" ToolTip="{Binding HoverText}" ToolTipService.ShowDuration="45000">
+            <TextBlock x:Name="LiveTitle" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock Text="{Binding UserText}" Foreground="{StaticResource Muted}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
         </DockPanel>
       </Border>
       <Border x:Name="LiveSurface" Grid.Row="1" Background="#090F18" ClipToBounds="True" Focusable="True"

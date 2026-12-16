@@ -13,6 +13,11 @@ public partial class MainWindow : Window
 {
     private long period = 30_000;
     private const int PreviewConnections = 8;
+    private const long WorkstationInfoInterval = 60_000;
+    private readonly CancellationTokenSource stopMonitoring = new();
+    private Dictionary<string, Tile> managedTiles = new(StringComparer.OrdinalIgnoreCase);
+    private Task? managementTask;
+    private long nextManagementCheck;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Tile[] tiles = [];
@@ -47,6 +52,8 @@ public partial class MainWindow : Window
             var now = clock.ElapsedMilliseconds;
             tiles = roster.Select(station =>
                 new Tile(station, !pilot || pilotLabels.Contains(station.Label), now)).ToArray();
+            managedTiles = tiles.Where(tile => tile.Enabled)
+                .ToDictionary(tile => tile.Workstation.Hostname, StringComparer.OrdinalIgnoreCase);
             PilotLabel.Visibility = pilot ? Visibility.Visible : Visibility.Collapsed;
             Tiles.ItemsSource = tiles;
             ResizeTiles();
@@ -83,6 +90,20 @@ public partial class MainWindow : Window
         if (Overview.Text != text)
             Overview.Text = text;
     }
+    private void ScheduleWorkstationInfo(long now)
+    {
+        if (now < nextManagementCheck || managementTask is { IsCompleted: false })
+            return;
+
+        nextManagementCheck = now + WorkstationInfoInterval;
+        managementTask = Task.Run(() => WorkstationMonitor.Read(managedTiles.Keys.ToArray(), info =>
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!closing)
+                    managedTiles[info.Hostname].UpdateInfo(info);
+            }, DispatcherPriority.Background).Task, stopMonitoring.Token));
+    }
+
     private void RefreshRateChanged(object sender, SelectionChangedEventArgs args)
     {
         if (RefreshRate?.SelectedItem is not ComboBoxItem { Tag: string seconds } ||
@@ -100,6 +121,8 @@ public partial class MainWindow : Window
         var now = clock.ElapsedMilliseconds;
         foreach (var tile in tiles.Where(tile => tile.Enabled && tile != liveTile && tile.Attempt is null))
             tile.NextAttempt = now;
+        if (managementTask is not { IsCompleted: false })
+            nextManagementCheck = now;
         Schedule();
     }
 
@@ -126,6 +149,7 @@ public partial class MainWindow : Window
             slots--;
         }
         UpdateOverview();
+        ScheduleWorkstationInfo(now);
     }
 
     private async Task Capture(Tile tile, CancellationToken token)
@@ -159,6 +183,7 @@ public partial class MainWindow : Window
         navigating = true;
         liveTile = tile;
         GridViewport.Visibility = Visibility.Collapsed;
+        LivePanel.DataContext = tile;
         LivePanel.Visibility = Visibility.Visible;
         GridHeader.Visibility = Visibility.Collapsed;
         BackButton.IsEnabled = false;
@@ -282,6 +307,7 @@ public partial class MainWindow : Window
         tile.Update(SessionResult.Waiting);
         tile.NextAttempt = clock.ElapsedMilliseconds;
         LivePanel.Visibility = Visibility.Collapsed;
+        LivePanel.DataContext = null;
         GridViewport.Visibility = Visibility.Visible;
         GridHeader.Visibility = Visibility.Visible;
         SetFullScreen(false);
@@ -301,13 +327,16 @@ public partial class MainWindow : Window
         StopControl();
         IsEnabled = false;
         timer.Stop();
+        stopMonitoring.Cancel();
         liveCancellation?.Cancel();
         foreach (var tile in tiles)
             tile.Cancellation?.Cancel();
 
         await Task.WhenAll(tiles.Select(tile => tile.Attempt ?? Task.CompletedTask)
-            .Append(liveTask ?? Task.CompletedTask));
+            .Append(liveTask ?? Task.CompletedTask)
+            .Append(managementTask ?? Task.CompletedTask));
         await Dispatcher.Yield();
+        stopMonitoring.Dispose();
         liveCancellation?.Dispose();
         remoteInput?.Dispose();
         readyToClose = true;
