@@ -29,7 +29,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          & .\Publish.ps1
+          python -m pip install 'cmake>=3.31,<3.32'
+          $cmake = Join-Path (python -c "import sysconfig; print(sysconfig.get_path('scripts'))") 'cmake.exe'
+          & .\Publish.ps1 -CMake $cmake
           $pkg = 'dist/CyberCenterDashboard-win-x64'
           foreach ($file in 'CyberCenterDashboard.exe','CyberCenterVnc.exe','roster.json','licenses/LibVNCClient-GPL-2.0.txt') {
             if (!(Test-Path -LiteralPath (Join-Path $pkg $file))) { throw "Missing $file" }
