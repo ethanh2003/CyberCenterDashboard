@@ -1,0 +1,70 @@
+name: Publish Windows x64 preview
+on:
+  push:
+    branches: ['release/windows-x64-v0.1.0']
+    paths: ['.github/workflows/publish-windows-preview.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0fbe032f2b86c1bc88dbd271e5817dd1ba89de02
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-make
+      - name: Locate MinGW
+        shell: msys2 {0}
+        run: cygpath -w /mingw64/bin >> "$GITHUB_PATH"
+      - name: Build and verify on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          & .\Publish.ps1
+          $pkg = 'dist/CyberCenterDashboard-win-x64'
+          foreach ($file in 'CyberCenterDashboard.exe','CyberCenterVnc.exe','roster.json','licenses/LibVNCClient-GPL-2.0.txt') {
+            if (!(Test-Path -LiteralPath (Join-Path $pkg $file))) { throw "Missing $file" }
+          }
+          if (Get-ChildItem -LiteralPath $pkg -Recurse -File | Where-Object { $_.Name -eq 'issue-log.json' -or $_.Extension -in '.accdb','.mdb','.pfx','.pem' }) { throw 'Private configuration or data found in package' }
+          $roster = Get-Content -Raw (Join-Path $pkg 'roster.json') | ConvertFrom-Json
+          if ($roster.Count -ne 20 -or ($roster | Where-Object hostname -NotMatch '\.example\.test$')) { throw 'Expected only the example roster' }
+          dotnet build .\Verification\Verification.csproj -c Release -o out/verification
+          Copy-Item "$pkg/CyberCenterVnc.exe" out/verification/
+          dotnet out/verification/Verification.dll
+          Compress-Archive -Path "$pkg/*" -DestinationPath CyberCenterDashboard-v0.1.0-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64-preview
+          path: CyberCenterDashboard-v0.1.0-win-x64.zip
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64-preview
+      - name: Publish verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          asset=CyberCenterDashboard-v0.1.0-win-x64.zip
+          sha256sum "$asset" > SHA256SUMS.txt
+          cat > release-notes.md <<'EOF'
+          Windows x64 preview. Extract the entire ZIP, then run CyberCenterDashboard.exe from that folder. The ZIP includes its .NET runtime, native VNC helper, example roster, setup guide, and helper source and license.
+
+          Built and checked with the repository's Windows loopback verification suite. Live staff workstations and the staff issue log were not tested or included.
+          EOF
+          gh release create v0.1.0 "$asset" SHA256SUMS.txt --target 0fbe032f2b86c1bc88dbd271e5817dd1ba89de02 --prerelease --title "CyberCenter Dashboard v0.1.0 (Windows x64 preview)" --notes-file release-notes.md
