@@ -1,0 +1,11 @@
+bin/
+obj/
+*.accdb
+*.laccdb
+*.mdb
+*.bin
+Settings/
+*.exe
+*.lnk
+.vs/
+*.user
